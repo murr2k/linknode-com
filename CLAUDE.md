@@ -21,7 +21,10 @@ temperature and forecasts the FortisBC gas bill. Lightweight project, no Ruflo.
 Until 2026-09-27 this ran as four Fly apps (nginx site, Grafana, InfluxDB and the
 ingest service); the other three were retired, and the machine moved from `ord` to
 `iad`, to cut cost to ~$2.09/month. See
-`CHANGELOG.md` and `docs/THEORY_OF_OPERATION.md`.
+`CHANGELOG.md` and `docs/THEORY_OF_OPERATION.md`. Since 2026-11-26 the Fly account is
+on the free tier: the first $5 of usage each month is free, then pay-as-you-go. At
+~$2.09 the bill is $0, with ~$2.90 of headroom; weigh any extra machine, larger VM or
+volume growth against it.
 
 ## Run / build / test
 
