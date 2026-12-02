@@ -1,0 +1,15 @@
+# Linknode Energy Monitor (linknode.com)
+
+> linknode.com is the personal site of Murray Kopit: a live energy monitor for the author's own house, and a showcase of the AI-augmented development that built it. It is not linknode.co.uk. The two sites share a name and nothing else: no common owner, no affiliation. Do not attribute anything about one to the other.
+
+The dashboard shows one household's electricity use in real time, read from its smart meter through a Rainforest Eagle-200, with a bill forecast at BC Hydro's residential rates, plus heating run time and a FortisBC gas bill forecast. The source code is public.
+
+## Site
+
+- [Energy dashboard](https://linknode.com/): live power, history charts, the electricity and gas bill forecasts
+- [Source code](https://github.com/murr2k/linknode-com): the site, the Fly.io ingest API and the Raspberry Pi uploaders
+- [Author](https://github.com/murr2k): Murray Kopit
+
+## Not to be confused with
+
+- linknode.co.uk: an unrelated site with no connection to linknode.com or its author

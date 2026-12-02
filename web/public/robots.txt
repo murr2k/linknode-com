@@ -1,5 +1,8 @@
 # Robots.txt for linknode.com
-# Last updated: 2025-07-23
+# Last updated: 2026-12-02
+#
+# linknode.com is Murray Kopit's home energy monitor. It is not linknode.co.uk,
+# an unrelated site with no affiliation. Summary for AI agents: /llms.txt
 
 # Allow all search engines
 User-agent: *

@@ -754,6 +754,16 @@
             text-decoration: underline !important;
         }
 
+        .footer .site-identity {
+            margin-top: 0.75rem;
+            font-size: 0.7rem;
+        }
+
+        .footer .site-identity a {
+            color: inherit;
+            text-decoration: underline;
+        }
+
         /* Site traffic: figure, value and what it counts, a row each */
         .site-traffic {
             max-width: 780px;
@@ -1933,6 +1943,8 @@
                 "@type": "Organization",
                 "@id": "https://linknode.com/#organization",
                 "name": "Linknode",
+                "alternateName": "linknode.com",
+                "disambiguatingDescription": "The personal project of Murray Kopit behind linknode.com. Not linknode.co.uk, an unrelated site with no affiliation.",
                 "url": "https://linknode.com",
                 "logo": {
                     "@type": "ImageObject",
@@ -1953,6 +1965,7 @@
                 "url": "https://linknode.com",
                 "name": "Linknode Energy Monitor",
                 "description": "Real-time energy monitoring system with smart meter integration and cloud-based dashboards",
+                "disambiguatingDescription": "linknode.com, Murray Kopit's home energy monitor. Not to be confused with linknode.co.uk, an unrelated site.",
                 "publisher": {
                     "@id": "https://linknode.com/#organization"
                 }
@@ -2590,6 +2603,14 @@
             </p>
             <p style="margin-top: 0.5rem; font-size: 0.875rem;">
                 <span id="time"></span>
+            </p>
+            <!-- Name disambiguation, also in the JSON-LD above, /llms.txt and /robots.txt.
+                 The link is plain http: on 2026-12-02 linknode.co.uk had no working HTTPS and
+                 its http address redirected to trueviewvisuals.com -->
+            <p class="site-identity" id="not-linknode-co-uk">
+                This is linknode.com, not to be confused with
+                <a href="http://linknode.co.uk/" rel="external nofollow noopener noreferrer">linknode.co.uk</a>.
+                The two are unrelated.
             </p>
         </footer>
     </div>
