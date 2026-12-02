@@ -161,10 +161,12 @@ BILLING_CYCLE_MONTHS = int(os.getenv('BILLING_CYCLE_MONTHS', '2'))
 BILLING_CYCLE_FIRST_MONTH = int(os.getenv('BILLING_CYCLE_FIRST_MONTH', '1'))  # 1 = Jan, Mar, May...
 BILLING_CYCLE_START_DAY = int(os.getenv('BILLING_CYCLE_START_DAY', '26'))
 BILLING_PERIOD_START = os.getenv('BILLING_PERIOD_START')
-# "Your next meter reading is on or around ..." from the latest bill (Sep 29, 2026): the
-# period ends that day and the next starts the day after, in place of the nominal
-# boundary. Update it with each bill; a date nowhere near a boundary is ignored.
-BILLING_NEXT_READ = os.getenv('BILLING_NEXT_READ', '2026-11-26')
+# Meter read dates (YYYY-MM-DD, comma separated): the read that ended the latest bill and
+# "Your next meter reading is on or around ..." from it (Nov 30, 2026 bill). A period ends
+# on a read day and the next starts the day after, in place of the nominal boundary. Add
+# each bill's next read; a date nowhere near a boundary is ignored. BILLING_NEXT_READ is
+# the old name for the setting, still read if set.
+BILLING_READ_DATES = os.getenv('BILLING_READ_DATES', os.getenv('BILLING_NEXT_READ', '2026-11-26,2027-01-27'))
 BILLING_READ_WINDOW_DAYS = 10  # how far a read may sit from the nominal boundary it replaces
 BILLING_TZ = ZoneInfo(os.getenv('BILLING_TZ', 'America/Vancouver'))
 
@@ -924,30 +926,24 @@ def get_billing_period_start(now=None):
 def get_billing_period(now=None):
     """(start, next_start) of the billing period containing `now`, as local midnights.
 
-    get_billing_period_start gives the nominal boundaries. BILLING_NEXT_READ, the meter
-    read date printed on the latest bill, moves the nominal boundary nearest to it to the
-    day after the read, so the period runs to the day BC Hydro actually reads the meter.
+    get_billing_period_start gives the nominal boundaries. Each date in BILLING_READ_DATES,
+    the meter read dates printed on the bills, moves the nominal boundary nearest to it to
+    the day after the read, so a period runs to the day BC Hydro actually reads the meter.
     """
     now = (now or datetime.now(timezone.utc)).astimezone(BILLING_TZ)
     start = get_billing_period_start(now)
-    next_start = _add_months(start, BILLING_CYCLE_MONTHS)
-    if not BILLING_NEXT_READ:
-        return start, next_start
-
-    read = datetime.strptime(BILLING_NEXT_READ, '%Y-%m-%d').replace(tzinfo=BILLING_TZ)
-    boundary = read + timedelta(days=1)
+    bounds = [_add_months(start, k * BILLING_CYCLE_MONTHS) for k in range(-1, 3)]
     window = timedelta(days=BILLING_READ_WINDOW_DAYS)
-    if abs(boundary - start) <= window:
-        if now >= boundary:
-            start = boundary
-        else:  # the nominal boundary has passed but the read has not: still the old period
-            start, next_start = _add_months(start, -BILLING_CYCLE_MONTHS), boundary
-    elif abs(boundary - next_start) <= window:
-        if now >= boundary:
-            start, next_start = boundary, _add_months(next_start, BILLING_CYCLE_MONTHS)
-        else:
-            next_start = boundary
-    return start, next_start
+    for text in filter(None, (part.strip() for part in (BILLING_READ_DATES or '').split(','))):
+        boundary = datetime.strptime(text, '%Y-%m-%d').replace(tzinfo=BILLING_TZ) + timedelta(days=1)
+        nearest = min(range(len(bounds)), key=lambda i: abs(bounds[i] - boundary))
+        if abs(bounds[nearest] - boundary) <= window:
+            bounds[nearest] = boundary
+    bounds.sort()
+    for period_start, period_next in zip(bounds, bounds[1:]):
+        if period_start <= now < period_next:
+            return period_start, period_next
+    return start, _add_months(start, BILLING_CYCLE_MONTHS)
 
 
 def calculate_tiered_cost(energy_kwh, days_in_period, tier1_rate=None, tier2_rate=None):
@@ -956,8 +952,9 @@ def calculate_tiered_cost(energy_kwh, days_in_period, tier1_rate=None, tier2_rat
     residential tiered bill (rate schedule 1101) is: each line rounded to the cent, the
     deferral account rate rider applied to basic charge + energy, the regional transit
     levy per day, then GST on the subtotal. Reproduces the Jul 30, 2026 bill
-    (855 kWh over 61 days = $123.75) and the Sep 29, 2026 bill (914 kWh over 59 days =
-    $130.38) exactly; see test_api.TestBilling.
+    (855 kWh over 61 days = $123.75), the Sep 29, 2026 bill (914 kWh over 59 days =
+    $130.38) and the Nov 30, 2026 bill (1,136 kWh over 62 days = $158.55) exactly; see
+    test_api.TestBilling.
 
     Args:
         energy_kwh: Total energy consumed in kWh

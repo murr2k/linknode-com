@@ -270,6 +270,19 @@ class TestBilling(unittest.TestCase):
         self.assertEqual(bill['gst'], 6.21)                # GST 5% on $124.17
         self.assertEqual(bill['total_cost'], 130.38)
 
+    def test_matches_november_2026_invoice(self):
+        # Sep 26 - Nov 26, 2026: 1,136 kWh over 62 days, total due $158.55
+        bill = monitor_app.calculate_tiered_cost(1136, 62)
+        self.assertEqual(bill['threshold_kwh'], 1375.89)   # printed as 1,376 kWh
+        self.assertEqual(bill['basic_charge'], 14.53)      # 62 days x $0.2344
+        self.assertEqual(bill['tier1_cost'], 134.84)       # 1,136 kWh x $0.1187
+        self.assertEqual(bill['tier2_cost'], 0.00)
+        self.assertEqual(bill['rider'], -2.24)             # deferral account rider -1.5%
+        self.assertEqual(bill['transit_levy'], 3.87)       # 62 days x $0.0624
+        self.assertEqual(bill['subtotal'], 151.00)
+        self.assertEqual(bill['gst'], 7.55)                # GST 5% on $151.00
+        self.assertEqual(bill['total_cost'], 158.55)
+
     def test_usage_over_the_threshold_splits_into_tier2(self):
         bill = monitor_app.calculate_tiered_cost(1500, 61)
         self.assertEqual(bill['tier1_kwh'], 1353.70)
@@ -303,14 +316,14 @@ class TestBilling(unittest.TestCase):
         finally:
             monitor_app.BILLING_PERIOD_START = saved
 
-    def period(self, when, next_read):
-        saved = monitor_app.BILLING_NEXT_READ
-        monitor_app.BILLING_NEXT_READ = next_read
+    def period(self, when, reads):
+        saved = monitor_app.BILLING_READ_DATES
+        monitor_app.BILLING_READ_DATES = reads
         try:
             now = datetime.fromisoformat(when).replace(tzinfo=monitor_app.BILLING_TZ)
             return tuple(d.strftime('%Y-%m-%d') for d in monitor_app.get_billing_period(now))
         finally:
-            monitor_app.BILLING_NEXT_READ = saved
+            monitor_app.BILLING_READ_DATES = saved
 
     def test_next_read_from_the_bill_moves_the_boundary(self):
         # Sep 29, 2026 bill: next read on or around Nov 26, so this period is 62 days
@@ -320,6 +333,18 @@ class TestBilling(unittest.TestCase):
         self.assertEqual(self.period('2026-11-27T00:00', '2026-11-26'), ('2026-11-27', '2027-01-26'))
         # A read before the nominal boundary ends the period early
         self.assertEqual(self.period('2026-11-24T12:00', '2026-11-23'), ('2026-11-24', '2027-01-26'))
+
+    def test_the_last_read_and_the_next_both_hold(self):
+        # Nov 30, 2026 bill: read Nov 26, next read on or around Jan 27. The period that
+        # began the day after the one read runs to the day after the other: 62 days.
+        reads = '2026-11-26, 2027-01-27'
+        self.assertEqual(self.period('2026-12-02T12:00', reads), ('2026-11-27', '2027-01-28'))
+        self.assertEqual(self.period('2027-01-27T23:00', reads), ('2026-11-27', '2027-01-28'))
+        self.assertEqual(self.period('2027-01-28T00:00', reads), ('2027-01-28', '2027-03-26'))
+        self.assertEqual(self.period('2026-11-26T12:00', reads), ('2026-09-26', '2026-11-27'))
+        # The defaults carry the latest bill's two reads
+        self.assertEqual(self.period('2026-12-02T12:00', monitor_app.BILLING_READ_DATES),
+                         ('2026-11-27', '2027-01-28'))
 
     def test_next_read_far_from_a_boundary_is_ignored(self):
         self.assertEqual(self.period('2027-02-10T12:00', '2026-11-26'), ('2027-01-26', '2027-03-26'))

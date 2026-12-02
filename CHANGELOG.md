@@ -57,9 +57,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloudflare Web Analytics can now run: the site's CSP lists
   `https://static.cloudflareinsights.com` in `script-src`. The zone was already injecting
   the beacon and the CSP was blocking it
-- `BILLING_NEXT_READ`: the next meter read date printed on the latest bill. The current
-  period now ends on that day (Nov 26, 2026, making it 62 days) in place of the nominal
-  boundary
+- `BILLING_READ_DATES` (was `BILLING_NEXT_READ`, which is still read): the meter read dates
+  printed on the bills, comma separated. Each ends a period on that day in place of the
+  nominal boundary. It holds a list because a single date could not keep both ends of a
+  period: the Nov 30, 2026 bill's read (Nov 26) starts the current period on Nov 27 and its
+  next read (Jan 27) ends it, 62 days
+- The Nov 30, 2026 bill (1,136 kWh over 62 days, $158.55) as a third test of the bill
+  calculator; the rates were unchanged. Linknode's own total for that period was $158.18
 - The Sep 29, 2026 bill (914 kWh over 59 days, $130.38) as a second test of the bill
   calculator; the rates were unchanged
 - `GET /health/data`: telemetry freshness (200 fresh, 503 stale) by the age of the newest

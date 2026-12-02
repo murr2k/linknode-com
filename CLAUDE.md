@@ -119,11 +119,12 @@ January 2026; those scripts no longer work.
 
 - **BC Hydro billing values change every April 1** (Step 1 rate and basic charge under
   BCUC order G-42-25; the rate rider and transit levy change too). The defaults live in
-  `fly/eagle-monitor/app.py` and are checked by tests that reproduce the Jul 30 and Sep 29,
-  2026 bills (`test_api.TestBilling`); when a new bill shows different values, update the
-  defaults and those tests' expected lines together. Each new bill also carries the next
-  meter read date: set the `BILLING_NEXT_READ` default in `app.py` to it, or the cycle
-  length and the Bill Forecast's end date fall back to the nominal 26th.
+  `fly/eagle-monitor/app.py` and are checked by tests that reproduce the Jul 30, Sep 29 and
+  Nov 30, 2026 bills (`test_api.TestBilling`); when a new bill shows different values, update
+  the defaults and those tests' expected lines together. Each new bill also carries the next
+  meter read date: add it to the `BILLING_READ_DATES` default in `app.py` (comma separated;
+  keep the read that ended the latest bill too), or the cycle length and the Bill Forecast's
+  end date fall back to the nominal 26th.
 
 - **Gas is modelled, not metered.** FortisBC reads the meter monthly, so `gas.py` estimates
   usage as `GAS_BASE_GJ_PER_DAY` (0.046, from the summer 2026 bills) plus the gas the furnace
