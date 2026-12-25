@@ -16,7 +16,9 @@ numbers: the meter resolves about 0.13 GJ.
 
 The rest of a period is forecast from the weather a normal year brings (forecast()):
 the furnace's run time follows the degree-days below a balance point, and the normals
-are the 2011 to 2025 temperatures (scripts/gas_normals.py).
+are the 2011 to 2025 temperatures (scripts/gas_normals.py). Time inside the period that
+the thermostat was not logged is filled the same way from that day's actual outdoor
+temperature (unobserved_heating()), not counted as no heating.
 
 The bill is built line by line the way FortisBC's residential bill (rate schedule 1,
 Lower Mainland) is, and reproduces the Jul 31, Aug 31, Sep 29 and Oct 30, 2026 bills
@@ -201,12 +203,29 @@ def normal_window(start, end):
     return total, math.sqrt(variance)
 
 
-def forecast(gj_so_far, now, end, heating):
+def unobserved_heating(pieces, heating):
+    """(hours of heating, the variance of their GJ) for time the thermostat was not
+    logged, from the outdoor temperature of the days it fell in. `pieces` is
+    [(the day's degree-days, the share of the day not logged)] and `heating` what
+    fit_heating() returns. The weather is known, so the variance holds only the daily
+    scatter of the run time (a part day counts by the square of its share, so the
+    seconds between two reads add nothing) and the uncertainty of the hours per
+    degree-day."""
+    slope, slope_se, scatter, _ = heating
+    rate = furnace_gj_per_hour()[0]
+    degree_days = sum(dd * share for dd, share in pieces)
+    variance = ((rate * scatter) ** 2 * sum(share * share for _, share in pieces)
+                + (rate * slope_se * degree_days) ** 2)
+    return slope * degree_days, variance
+
+
+def forecast(gj_so_far, now, end, heating, variance_so_far=0.0):
     """(GJ over the whole period, its standard deviation): the GJ so far, plus for the
     time from `now` to `end` the base load and the furnace's run time in a normal year's
     weather. `heating` is what fit_heating() returns. The deviation combines how much the
     weather of those days varies from year to year, the daily scatter of the run time,
-    and the uncertainty of the furnace rate and of the hours per degree-day."""
+    and the uncertainty of the furnace rate and of the hours per degree-day, plus
+    `variance_so_far` (GJ squared) for any of the GJ so far that is itself estimated."""
     slope, slope_se, scatter, _ = heating
     rate = furnace_gj_per_hour()[0]
     days_left = max(0.0, (end - now) / timedelta(days=1))
@@ -214,5 +233,5 @@ def forecast(gj_so_far, now, end, heating):
     hours = slope * expected
     relative = FURNACE_RATE_SD ** 2 + ((slope_se / slope) ** 2 if slope else 0.0)
     variance = ((rate * slope * spread) ** 2 + (rate * scatter) ** 2 * days_left
-                + (rate * hours) ** 2 * relative)
+                + (rate * hours) ** 2 * relative + variance_so_far)
     return gj_so_far + BASE_GJ_PER_DAY * days_left + rate * hours, math.sqrt(variance)

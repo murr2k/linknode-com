@@ -150,6 +150,19 @@ class TestGasForecast(unittest.TestCase):
         # Every source of doubt widens it
         base = gas.forecast(3.0, now, end, heating)[1]
         self.assertGreater(gas.forecast(3.0, now, end, (0.8, 0.1, 1.0, 10))[1], base)
+        self.assertAlmostEqual(gas.forecast(3.0, now, end, heating, 0.25)[1], (base ** 2 + 0.25) ** 0.5)
+
+    def test_time_not_logged_takes_the_hours_its_weather_calls_for(self):
+        heating = (0.8, 0.05, 1.0, 10)
+        with patch.object(gas, 'FURNACE_INPUT_BTUH', 42_000.0):
+            rate = 42_000 / gas.BTU_PER_GJ
+            # Two whole days of 10 and 6 degree-days, and a quarter of a day of 8
+            hours, variance = gas.unobserved_heating([(10.0, 1.0), (6.0, 1.0), (8.0, 0.25)], heating)
+            self.assertAlmostEqual(hours, 0.8 * 18.0)
+            self.assertAlmostEqual(variance, (rate * 1.0) ** 2 * (1 + 1 + 0.0625) + (rate * 0.05 * 18.0) ** 2)
+            # Nothing missed, nothing added; a warm day missed adds no heating
+            self.assertEqual(gas.unobserved_heating([], heating), (0.0, 0.0))
+            self.assertEqual(gas.unobserved_heating([(0.0, 1.0)], heating)[0], 0.0)
 
 
 class TestThermostat(unittest.TestCase):
@@ -207,6 +220,16 @@ class TestThermostat(unittest.TestCase):
         state = thermostat.current(self.ROWS[:3], ms('2026-10-10 23:50'), ms('2026-10-10 23:51'), 300_000)
         self.assertEqual((state['state'], state['since_ms'], state['room_c']),
                          ('heating', ms('2026-10-10 23:30'), 21.5))
+
+    def test_observed_until_stops_at_a_lost_or_stop_row(self):
+        self.assertIsNone(thermostat.observed_until(None, None))
+        change = row('2026-12-13 08:58')
+        self.assertEqual(thermostat.observed_until(change, ms('2026-12-13 09:01')), ms('2026-12-13 09:01'))
+        self.assertEqual(thermostat.observed_until(change, None), ms('2026-12-13 08:58'))
+        lost = row('2026-12-13 09:01', 'lost', None, None, None, None)
+        self.assertEqual(thermostat.observed_until(lost, ms('2026-12-25 16:00')), ms('2026-12-13 09:01'))
+        stop = row('2026-12-13 09:01', 'stop')
+        self.assertEqual(thermostat.observed_until(stop, ms('2026-12-25 16:00')), ms('2026-12-13 09:01'))
 
     def test_current_state_is_unknown_once_the_logger_goes_quiet(self):
         rows = self.ROWS[:6]
@@ -386,20 +409,34 @@ class TestRoutes(unittest.TestCase):
                                       'heating_hours_per_degree_day': gas.HEATING_HOURS_PER_DEGREE_DAY,
                                       'fit_days': 0})
         self.assertEqual(g['usage']['heating_h'], 1.5)
-        self.assertEqual(g['usage']['furnace_gj'], round(1.5 * rate, 3))
-        self.assertEqual(g['usage']['gj'], round(12.5 * gas.BASE_GJ_PER_DAY + 1.5 * rate, 3))
         self.assertEqual(g['usage']['unobserved_h'], 10 * 24 + 12.0)   # and 30 s of today
-        self.assertEqual(g['cost'], gas.bill(12.5 * gas.BASE_GJ_PER_DAY + 1.5 * rate, 13))
+        # Sep 30 to Oct 9 and the morning of Oct 10 were not logged and have no outdoor
+        # readings: their heating comes from a normal year's degree-days. Today's 30 s
+        # not logged were at 12.5 C, the balance point, so they add none.
+        slope = gas.HEATING_HOURS_PER_DEGREE_DAY
+        unlogged = [(gas.normal_degree_days(date(2026, 9, 30) + timedelta(days=i)), 1.0)
+                    for i in range(10)]
+        unlogged += [(gas.normal_degree_days(date(2026, 10, 10)), 0.5), (gas.degree_days(9.5), 0.0),
+                     (0.0, 0.01 / 24)]
+        estimated = [slope * dd * share for dd, share in unlogged]
+        self.assertAlmostEqual(g['usage']['estimated_h'], sum(estimated), places=2)
+        self.assertGreater(g['usage']['estimated_h'], 10)
+        hours = 1.5 + sum(estimated)
+        self.assertEqual(g['usage']['furnace_gj'], round(hours * rate, 3))
+        gj_now = 12.5 * gas.BASE_GJ_PER_DAY + hours * rate
+        self.assertEqual(g['usage']['gj'], round(gj_now, 3))
+        self.assertEqual(g['cost'], gas.bill(gj_now, 13))
         # $0, the 12 completed days, and now
         points = g['trend']['points']
         self.assertEqual((len(points), points[0], points[-1][0]), (14, [0.0, 0.0], 12.5))
-        self.assertEqual(points[11], [11.0, gas.bill(gas.usage(11, 0), 11)['total_cost']])
-        self.assertEqual(points[12], [12.0, gas.bill(gas.usage(12, 1.5), 12)['total_cost']])
-        # The forecast: the use so far plus a normal rest of the period, priced for 32 days
+        self.assertEqual(points[11], [11.0, gas.bill(gas.usage(11, sum(estimated[:11])), 11)['total_cost']])
+        self.assertEqual(points[12], [12.0, gas.bill(gas.usage(12, 1.5 + sum(estimated[:12])), 12)['total_cost']])
+        # The forecast: the use so far plus a normal rest of the period, priced for 32 days;
+        # the hours estimated so far widen its range
         t = g['trend']
-        gj_now = 12.5 * gas.BASE_GJ_PER_DAY + 1.5 * rate
+        _, estimate_variance = gas.unobserved_heating(unlogged, gas.fit_heating([]))
         gj, sd = gas.forecast(gj_now, self.NOW, datetime(2026, 11, 1, tzinfo=TZ),
-                              gas.fit_heating([]))
+                              gas.fit_heating([]), estimate_variance)
         self.assertEqual((t['projected_gj'], t['projected_total']), (round(gj, 2), gas.bill(gj, 32)['total_cost']))
         self.assertEqual((t['projected_min'], t['projected_max']),
                          (gas.bill(gj - gas.INTERVAL_Z * sd, 32)['total_cost'],

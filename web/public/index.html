@@ -3643,6 +3643,8 @@
                                  total_cost: g.cost.total_cost, trend: g.trend });
             set('gas-used', g.usage.gj.toFixed(2) + ' GJ');
             set('gas-heating', hoursMinutes(g.usage.heating_h));
+            document.getElementById('gas-heating').title = g.usage.estimated_h >= 0.1
+                ? `Logged. The gas estimate adds ${hoursMinutes(g.usage.estimated_h)} for time not logged.` : 'Logged';
             set('gas-furnace', g.model.furnace_btu_per_hour.toLocaleString('en-US') + ' BTU/h');
             set('gas-furnace-label', g.model.furnace_assumed ? 'Furnace Rate (assumed)' : 'Furnace Rate');
             set('gas-base', g.model.base_gj_per_day + ' GJ/day');
@@ -3662,7 +3664,10 @@
                 'The gas meter is read once a month, so gas is estimated: a base load for the water heater and the range, taken from the summer bills, ' +
                 'plus the gas the furnace burns for every hour the thermostat called for heat, as the meter measured it.' +
                 (g.model.furnace_assumed ? ' The furnace rate shown is a placeholder until a measured one is entered.' : '') +
-                (unloggedDays >= 1 ? ` ${unloggedDays} day${unloggedDays === 1 ? '' : 's'} of this period ${unloggedDays === 1 ? 'was' : 'were'} not logged and count${unloggedDays === 1 ? 's' : ''} as no heating.` : '') +
+                (unloggedDays >= 1 ? ` ${unloggedDays} day${unloggedDays === 1 ? '' : 's'} of this period ${unloggedDays === 1 ? 'was' : 'were'} not logged` +
+                    (g.usage.estimated_h != null
+                        ? `; for that time the furnace's run time is estimated from the outdoor temperature (${hoursMinutes(g.usage.estimated_h)}).`
+                        : ` and count${unloggedDays === 1 ? 's' : ''} as no heating.`) : '') +
                 ` The forecast adds the rest of the period in a normal year's weather (2011 to 2025): the furnace runs ` +
                 `${g.model.heating_hours_per_degree_day.toFixed(2)} hours a day for each degree the day's mean falls below ${g.model.balance_point_c} °C` +
                 (g.model.fit_days ? `, as the last ${g.model.fit_days} days logged show` : '') +

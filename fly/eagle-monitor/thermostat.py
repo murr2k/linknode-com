@@ -129,6 +129,18 @@ def daily(rows, end_ms, tz):
     return days
 
 
+def observed_until(last, observed_ms):
+    """The last time the thermostat is known to have been read, in ms, from the newest
+    row (`last`) and the logger's last read (`observed_ms`); None with no rows. A `lost`
+    row is stamped with the last good read and a `stop` row ends the watching, so after
+    either the time is the row's own, whatever came later."""
+    if last is None:
+        return None
+    if last[EVENT] in ('lost', 'stop'):
+        return last[TS]
+    return max(observed_ms or 0, last[TS])
+
+
 def current(rows, observed_ms, now_ms, fresh_ms):
     """What the thermostat is doing now: {state, since_ms, mode, room_c, target_c}.
 

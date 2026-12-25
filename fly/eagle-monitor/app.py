@@ -22,7 +22,8 @@ import re
 from security_monitor import security_monitor, require_api_key_with_monitoring
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from monitor_data_staleness import DataStalenessMonitor, WatchdogLiveness, FROZEN_REGISTER_WINDOW
+from monitor_data_staleness import (DataStalenessMonitor, WatchdogLiveness, ThermostatLiveness,
+                                    FROZEN_REGISTER_WINDOW)
 import store
 import dashboard
 import site_traffic
@@ -202,6 +203,8 @@ monitor = DataStalenessMonitor(
 # Reports a Pi watchdog that has stopped calling; built by init_store(), which gives
 # it the store to keep its state in.
 watchdog_liveness = None
+# Reports a thermostat the Pi has stopped logging; built by init_store() likewise.
+thermostat_liveness = None
 # The watchdog names itself in its User-Agent (USER_AGENT in linknode_watchdog.py).
 # A run by hand, --dry-run included, sends the same one and counts as the watchdog.
 WATCHDOG_USER_AGENT_PREFIX = 'linknode-watchdog/'
@@ -316,7 +319,7 @@ def broadcast_power_update(power_w, timestamp, packet_interval_ms=None):
 
 def init_store(path=None):
     """Open (creating if needed) the SQLite store"""
-    global db, watchdog_liveness, _watchdog_saved_at
+    global db, watchdog_liveness, thermostat_liveness, _watchdog_saved_at
     path = path or DB_PATH
     parent = os.path.dirname(path)
     if parent.startswith('/data') and not os.path.ismount('/data'):
@@ -336,10 +339,13 @@ def init_store(path=None):
         watchdog_liveness = WatchdogLiveness(
             monitor, started=stats['start_time'],
             load=_load_watchdog_state, save=_save_watchdog_state)
+        thermostat_liveness = ThermostatLiveness(
+            monitor, load=_load_thermostat_alert, save=_save_thermostat_alert)
         return True
     except Exception as e:
         db = None
         watchdog_liveness = None
+        thermostat_liveness = None
         logger.error(f"Failed to open SQLite store at {path}: {e}")
         return False
 
@@ -350,6 +356,25 @@ def _load_watchdog_state():
 def _save_watchdog_state(state):
     if db is not None:
         db.set_meta('watchdog_alert', json.dumps(state))
+
+def _load_thermostat_alert():
+    saved = db.get_meta('thermostat_alert') if db is not None else None
+    return json.loads(saved) if saved else None
+
+def _save_thermostat_alert(state):
+    if db is not None:
+        db.set_meta('thermostat_alert', json.dumps(state))
+
+def thermostat_observed_until():
+    """The last time the Pi's logger is known to have read the thermostat, as an aware
+    datetime, or None when nothing has been logged."""
+    latest = db.latest_thermostat_ms()
+    if latest is None:
+        return None
+    seen = db.get_meta('thermostat_seen_ms')
+    until = thermostat.observed_until(db.thermostat_events(latest, latest + 1)[-1],
+                                      int(seen) if seen else None)
+    return store.EPOCH + timedelta(milliseconds=until)
 
 def note_watchdog_request():
     """Record that the Pi watchdog has just called. In memory at once; in the store
@@ -542,6 +567,11 @@ def check_data_health():
             watchdog_liveness.check(stats.get('watchdog_last_seen'), current_status)
     except Exception as e:
         logger.error(f"Error in watchdog liveness check: {e}")
+    try:
+        if thermostat_liveness is not None and db is not None:
+            thermostat_liveness.check(thermostat_observed_until(), current_status, monitor.status_since)
+    except Exception as e:
+        logger.error(f"Error in thermostat liveness check: {e}")
 
 # Eagle/Zigbee Smart Energy timestamps count seconds from 2000-01-01 UTC,
 # not the Unix epoch (1970-01-01). This is the gap between the two.
@@ -1450,24 +1480,36 @@ def build_heating():
         outdoor_now = db.latest('outdoor_temp_c', now_ms - 3 * HOUR_MS, now_ms + 1)
 
     # Gas so far this period: the base load for the days elapsed plus the furnace's
-    # share for the hours of heating logged. Days the thermostat was not logged add
-    # no heating.
+    # share for its hours of heating. Those are the hours logged and, for any time the
+    # thermostat was not logged (the Pi's link to it down, say), the hours the outdoor
+    # temperature of that day calls for: counting that time as no heating made the bill
+    # low by 12 days of furnace in December 2026.
     cycle_days = (gas_next.date() - gas_start.date()).days
     days_in_period = (today - gas_start.date()).days + 1  # Include today
     completed_days = days_in_period - 1
-    heating_h = [(per_day.get(gas_start.date() + timedelta(days=i)) or {}).get('heating_s', 0.0) / 3600.0
-                 for i in range(days_in_period)]
+    period_days = days[-days_in_period:]
+    # The hours per degree-day, from the whole days logged in the window
+    heating_fit = gas.fit_heating([
+        (gas.degree_days(day['outdoor_c']), day['heating_h']) for day in days[:-1]
+        if day['heating_h'] is not None and day['unobserved_h'] <= 0.1 and day['outdoor_c'] is not None])
+    logged_h, unlogged = [], []
+    for day in period_days:
+        date = datetime.fromisoformat(day['date']).date()
+        logged_h.append((per_day.get(date) or {}).get('heating_s', 0.0) / 3600.0)
+        # A day without outdoor readings takes a normal year's degree-days
+        dd = gas.degree_days(day['outdoor_c']) if day['outdoor_c'] is not None else gas.normal_degree_days(date)
+        unlogged.append((dd, day['unobserved_h'] / 24.0))
+    estimated_h = [heating_fit[0] * dd * share for dd, share in unlogged]
+    _, estimate_variance = gas.unobserved_heating(unlogged, heating_fit)
+    heating_h = [a + b for a, b in zip(logged_h, estimated_h)]
     day_gj = [gas.usage(day, sum(heating_h[:day])) for day in range(1, completed_days + 1)]
     elapsed_days = completed_days + (local_now - midnight) / timedelta(days=1)
     gj_now = gas.usage(elapsed_days, sum(heating_h))
     furnace_rate, furnace_assumed = gas.furnace_gj_per_hour()
-    period_days = days[-days_in_period:]
-    # The forecast's hours per degree-day, from the whole days logged in the window
-    heating_fit = gas.fit_heating([
-        (gas.degree_days(day['outdoor_c']), day['heating_h']) for day in days[:-1]
-        if day['heating_h'] is not None and day['unobserved_h'] <= 0.1 and day['outdoor_c'] is not None])
-    gj_forecast, gj_sd = gas.forecast(gj_now, local_now, gas_next, heating_fit)
-    floor_gj = gj_now + gas.BASE_GJ_PER_DAY * (gas_next - local_now) / timedelta(days=1)
+    gj_forecast, gj_sd = gas.forecast(gj_now, local_now, gas_next, heating_fit, estimate_variance)
+    # The band's floor is what is certain: the hours logged, and the base load
+    floor_gj = (gas.usage(elapsed_days, sum(logged_h))
+                + gas.BASE_GJ_PER_DAY * (gas_next - local_now) / timedelta(days=1))
 
     return {
         'updated': now.isoformat(),
@@ -1496,7 +1538,8 @@ def build_heating():
                 'gj': round(gj_now, 3),
                 'base_gj': round(gas.BASE_GJ_PER_DAY * elapsed_days, 3),
                 'furnace_gj': round(furnace_rate * sum(heating_h), 3),
-                'heating_h': round(sum(heating_h), 2),
+                'heating_h': round(sum(logged_h), 2),          # logged
+                'estimated_h': round(sum(estimated_h), 2),     # for the time not logged
                 'unobserved_h': round(sum(day['unobserved_h'] for day in period_days), 1),
             },
             'model': {

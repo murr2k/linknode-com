@@ -8,8 +8,9 @@ Pushover emergency siren when the feed goes unhealthy, Slack when it recovers. T
 is sent again on every run until Pushover accepts it, and a normal-priority reminder
 follows every 24 hours for as long as the outage lasts.
 
-WatchdogLiveness, at the end, reports a Pi watchdog that has stopped calling.
-How the two fit together: docs/ALERTING.md.
+WatchdogLiveness, at the end, reports a Pi watchdog that has stopped calling, and
+ThermostatLiveness a thermostat the Pi has stopped logging.
+How they fit together: docs/ALERTING.md.
 """
 
 import os
@@ -451,3 +452,106 @@ class WatchdogLiveness:
         return (f"No request from the Pi watchdog for over {hours:g} hours, while readings keep "
                 f"arriving. {seen} Nothing is watching the ingest service or the site: check "
                 f"linknode-watchdog.timer on the Pi.")
+
+
+class ThermostatLiveness:
+    """Reports a thermostat the Pi has stopped logging.
+
+    The thermostat runs the furnace by itself, so nothing here is urgent: what stops is
+    the record of the run time (the heating charts, and the gas estimate falls back on
+    the weather). One normal-priority message goes out once the thermostat has gone
+    unlogged for `silence`, delivered like the siren (tried again until Pushover accepts
+    it), a reminder every `remind` while that lasts, and one more message when it is
+    logged again. A run that finds the power feed unhealthy, or healthy for less than
+    `settle`, sends nothing: a Pi that is off is already reported, and one just back
+    needs a minute to log the thermostat and upload the rows.
+
+    Why: on 2026-12-13 the Pi's Wi-Fi link to the thermostat dropped and stayed down,
+    and the thermostat went unlogged for 12 days with nothing said but "No Signal" on
+    the page.
+    """
+
+    TITLE = 'Linknode thermostat: not logged'
+    RECOVERED_TITLE = 'Linknode thermostat: logged again'
+
+    def __init__(self, monitor, silence=timedelta(hours=24), remind=timedelta(days=7),
+                 settle=timedelta(minutes=30), load=None, save=None):
+        """
+        Args:
+            monitor: the DataStalenessMonitor whose Pushover sender is used
+            load, save: callables that read and write the state dict (the store's meta
+                table in production). Either may be None.
+        """
+        self.monitor = monitor
+        self.silence = silence
+        self.remind = remind
+        self.settle = settle
+        self._save = save
+        state = {}
+        if load is not None:
+            try:
+                state = load() or {}
+            except Exception as e:
+                logger.warning(f"Could not load the thermostat liveness state: {e}")
+        if not isinstance(state, dict):
+            state = {}
+        self.alerted = bool(state.get('alerted'))
+        self.last_message_at = _parse_time(state.get('last_message_at'))
+
+    def _store(self):
+        if self._save is None:
+            return
+        try:
+            self._save({
+                'alerted': self.alerted,
+                'last_message_at': self.last_message_at.isoformat() if self.last_message_at else None,
+            })
+        except Exception as e:
+            # Logged and nothing more: a failed save must not abort the job.
+            logger.warning(f"Could not save the thermostat liveness state: {e}")
+
+    def check(self, observed_until, feed_status, feed_since=None, now=None):
+        """One run. observed_until: the last time the thermostat is known to have been
+        read (datetime, ISO string or None when nothing was ever logged); feed_status:
+        'healthy' or 'unhealthy', from the staleness check; feed_since: when that status
+        began."""
+        now = now or _utcnow()
+        observed_until = _parse_time(observed_until)
+        feed_since = _parse_time(feed_since)
+        if feed_status != 'healthy' or (feed_since is not None and now - feed_since < self.settle):
+            return
+        if observed_until is None:
+            return
+        silent = now - observed_until >= self.silence
+
+        if self.alerted:
+            if not silent:
+                # Logged again. The message is tried once.
+                self.monitor.send_pushover(
+                    f"The thermostat is being logged again (last read "
+                    f"{observed_until.strftime('%Y-%m-%d %H:%M UTC')}).",
+                    title=self.RECOVERED_TITLE, priority=0, now=now)
+                self.alerted = False
+                self.last_message_at = None
+                self._store()
+            elif self.last_message_at is None or now - self.last_message_at >= self.remind:
+                if self.monitor.send_pushover(self._message(observed_until, now), title=self.TITLE,
+                                              priority=0, now=now) == ACCEPTED:
+                    self.last_message_at = now
+                    self._store()
+            return
+
+        if silent:
+            if self.monitor.send_pushover(self._message(observed_until, now), title=self.TITLE,
+                                          priority=0, now=now) == ACCEPTED:
+                self.alerted = True
+                self.last_message_at = now
+                self._store()
+
+    def _message(self, observed_until, now):
+        days = (now - observed_until).total_seconds() / 86400
+        span = f"{days:.0f} days" if days >= 2 else f"{days * 24:.0f} hours"
+        return (f"The thermostat has not been logged for {span}: its last read was "
+                f"{observed_until.strftime('%Y-%m-%d %H:%M UTC')}. The furnace is not affected, "
+                f"but its run time is not being recorded and the gas estimate leans on the weather. "
+                f"Check the Pi's Wi-Fi link to linknodeIOT (deco-iot) and t5-runtime.service.")

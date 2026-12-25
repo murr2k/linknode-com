@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Tests for the outage alerting: the siren's delivery (retry, reminder, refusal), the
-frozen-register rule, the watchdog liveness check, and their wiring in app.py.
+frozen-register rule, the watchdog and thermostat liveness checks, and their wiring in app.py.
 Run: python -m unittest discover -s fly/eagle-monitor -p "test_*.py"
 
 Nothing here reaches Pushover or Slack: requests.post is replaced in every test.
@@ -21,7 +21,7 @@ import requests
 os.environ.pop('EAGLE_PASSWORD', None)  # Basic auth off for the webhook tests
 import app as monitor_app  # noqa: E402
 import monitor_data_staleness as mds  # noqa: E402
-from monitor_data_staleness import DataStalenessMonitor, WatchdogLiveness  # noqa: E402
+from monitor_data_staleness import DataStalenessMonitor, WatchdogLiveness, ThermostatLiveness  # noqa: E402
 
 T0 = datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc)
 MIN = timedelta(minutes=1)
@@ -496,6 +496,80 @@ class TestWatchdogLiveness(AlertTestCase):
         self.assertEqual(len(self.posts.normal()), 1)
 
 
+class TestThermostatLiveness(AlertTestCase):
+    def setUp(self):
+        super().setUp()
+        self.kept = {}
+        self.monitor = self.make()
+
+    def liveness(self):
+        return ThermostatLiveness(self.monitor, load=lambda: self.kept.get('state'),
+                                  save=lambda state: self.kept.__setitem__('state', state))
+
+    def test_a_day_unlogged_sends_one_message(self):
+        t = self.liveness()
+        for hours in (1, 12, 23.9):
+            t.check(T0, 'healthy', now=T0 + hours * HOUR)
+        self.assertEqual(self.posts.pushover, [])
+        t.check(T0, 'healthy', now=T0 + 24 * HOUR)
+        t.check(T0, 'healthy', now=T0 + 24 * HOUR + 5 * MIN)
+        self.assertEqual(len(self.posts.normal()), 1)
+        self.assertEqual(self.posts.sirens(), [])
+        message = self.posts.normal()[0]
+        self.assertEqual(message['title'], 'Linknode thermostat: not logged')
+        self.assertIn('not been logged for 24 hours', message['message'])
+        self.assertIn('2026-10-03 12:00 UTC', message['message'])
+        self.assertTrue(self.kept['state']['alerted'])
+
+    def test_retried_until_accepted_then_a_reminder_each_week(self):
+        t = self.liveness()
+        self.posts.pushover_status = 'down'
+        t.check(T0, 'healthy', now=T0 + 24 * HOUR)
+        self.assertFalse(t.alerted)
+        self.posts.pushover_status = 200
+        t.check(T0, 'healthy', now=T0 + 24 * HOUR + 5 * MIN)
+        self.assertEqual(len(self.posts.normal()), 2)      # one failure, one accepted
+        t.check(T0, 'healthy', now=T0 + 7 * 24 * HOUR)
+        self.assertEqual(len(self.posts.normal()), 2)
+        t.check(T0, 'healthy', now=T0 + 8 * 24 * HOUR + 5 * MIN)
+        self.assertEqual(len(self.posts.normal()), 3)
+        self.assertIn('not been logged for 8 days', self.posts.normal()[2]['message'])
+
+    def test_logged_again_sends_one_recovery_message(self):
+        t = self.liveness()
+        t.check(T0, 'healthy', now=T0 + 30 * HOUR)
+        back = T0 + 40 * HOUR
+        t.check(back, 'healthy', now=back + MIN)
+        t.check(back + 5 * MIN, 'healthy', now=back + 6 * MIN)
+        self.assertEqual([p['title'] for p in self.posts.normal()],
+                         ['Linknode thermostat: not logged', 'Linknode thermostat: logged again'])
+        self.assertFalse(self.kept['state']['alerted'])
+
+    def test_quiet_while_the_feed_is_down_and_just_after(self):
+        t = self.liveness()
+        t.check(T0, 'unhealthy', now=T0 + 30 * HOUR)
+        # The Pi is back: its readings arrive first, the thermostat rows a little later
+        t.check(T0, 'healthy', feed_since=T0 + 30 * HOUR, now=T0 + 30 * HOUR + 5 * MIN)
+        self.assertEqual(self.posts.pushover, [])
+        t.check(T0, 'healthy', feed_since=T0 + 30 * HOUR, now=T0 + 30 * HOUR + 30 * MIN)
+        self.assertEqual(len(self.posts.normal()), 1)
+
+    def test_nothing_ever_logged_says_nothing(self):
+        self.liveness().check(None, 'healthy', now=T0 + 90 * 24 * HOUR)
+        self.assertEqual(self.posts.pushover, [])
+
+    def test_a_restart_during_the_silence_does_not_send_again(self):
+        self.liveness().check(T0, 'healthy', now=T0 + 24 * HOUR)
+        restarted = self.liveness()
+        self.assertTrue(restarted.alerted)
+        restarted.check(T0, 'healthy', now=T0 + 25 * HOUR)
+        self.assertEqual(len(self.posts.normal()), 1)
+
+    def test_a_saved_state_that_is_not_an_object_is_ignored(self):
+        for saved in ([1], 'x', 5, True):
+            self.assertFalse(ThermostatLiveness(self.monitor, load=lambda: saved).alerted)
+
+
 class TestWiring(AlertTestCase):
     """The job and the routes in app.py, against a temporary store."""
 
@@ -660,6 +734,31 @@ class TestWiring(AlertTestCase):
         with patch.dict(monitor_app.stats, {'start_time': (started + HOUR).isoformat()}):
             monitor_app.init_store(self.db_path)
         self.assertEqual(monitor_app.watchdog_liveness.silence_from, started)
+
+    def test_the_job_reports_an_unlogged_thermostat_and_its_return(self):
+        self.feed(3, lambda seconds_ago: 94917.0 + (10800 - seconds_ago) / 3600.0)
+        lost = self.now_ms - 30 * 3600 * 1000
+        monitor_app.db.add_thermostat_events([
+            (lost - 3600 * 1000, 'change', 0, 1, 21.0, 21.0),
+            (lost, 'lost', None, None, None, None)])
+        # The logger's last read never moves past the lost row while it is lost
+        monitor_app.db.set_meta('thermostat_seen_ms', str(lost))
+        self.assertEqual(monitor_app.thermostat_observed_until(),
+                         datetime.fromtimestamp(lost / 1000, timezone.utc))
+
+        monitor_app.check_data_health()
+        monitor_app.check_data_health()
+        self.assertEqual([p['title'] for p in self.posts.normal()], ['Linknode thermostat: not logged'])
+
+        monitor_app.init_store(self.db_path)               # a restart: nothing sent again
+        monitor_app.check_data_health()
+        self.assertEqual(len(self.posts.normal()), 1)
+
+        monitor_app.db.add_thermostat_events([(self.now_ms - 60_000, 'resume', 0, 1, 21.0, 21.0)])
+        monitor_app.db.set_meta('thermostat_seen_ms', str(self.now_ms - 10_000))
+        monitor_app.check_data_health()
+        self.assertEqual([p['title'] for p in self.posts.normal()],
+                         ['Linknode thermostat: not logged', 'Linknode thermostat: logged again'])
 
     def test_current_power_comes_from_the_store_after_a_restart(self):
         self.write(20, power_w=1737.0)

@@ -81,8 +81,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/health/data` (published as `monitor_stats.watchdog_last_seen`) and sends a
   normal-priority message when it has been silent for 6 hours while readings keep
   arriving, and another when it calls again
+- **Thermostat-unlogged message** (`ThermostatLiveness`): a normal-priority Pushover
+  message when nothing has read the thermostat for 24 hours while power readings arrive,
+  a reminder each week while that lasts, and one when it is logged again. It waits while
+  the power feed is down and for 30 minutes after. Why: from 2026-12-13 the Pi's Wi-Fi
+  link to the thermostat was down for 12 days and only the page's "No Signal" said so.
+  The link itself now comes back by itself: `deco-iot-reconnect.timer`, in the
+  1344-network repo, re-activates it every 5 minutes while it is down, after
+  NetworkManager had blocked its autoconnect
 
 ### Changed
+- **Time the thermostat was not logged is estimated in the gas bill**, from that day's
+  outdoor temperature at the forecast's hours per degree-day (`gas.unobserved_heating`),
+  where it used to count as no heating. On 2026-12-25 this raised December's bill so far
+  from $70 to about $126. Its uncertainty joins the forecast's range, whose floor is now
+  the use logged so far. `/api/heating` gains `usage.estimated_h`; `usage.heating_h` stays
+  the hours logged
 - **The gas forecast stands from day 0.** It is no longer a straight line fitted to the bill
   so far: the period's total is the use so far plus the rest of the period in a normal
   year's weather (`gas.forecast`), so the trendline spans the chart from the first hour. The

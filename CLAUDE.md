@@ -135,7 +135,9 @@ January 2026; those scripts no longer work.
   way). The four burners suggest 80,000 at full fire; why it burns about half that per hour of
   call is not settled (low fire if it is in fact two-stage, ignition time in each of its many
   short cycles, or the T5 reporting a call while the burner is off). Recheck it against each
-  bill, or against two photos of the meter. The meter is a temperature-compensated Sensus R-275
+  bill, or against two photos of the meter. Time the thermostat was not logged gets the hours of
+  heating its day's outdoor temperature calls for (`gas.unobserved_heating`, since 2026-12-25;
+  before, it counted as none). The meter is a temperature-compensated Sensus R-275
   whose index counts hundreds of cubic feet, about 0.13 GJ a count.
   The furnace is an American Standard Freedom 80 Comfort-R (80 AFUE) with no rating plate
   found, installed downflow (return air enters at the top, burners and draft inducer in the
@@ -164,8 +166,12 @@ January 2026; those scripts no longer work.
 
 - **The Pi is shared with the `1344-network` project**, which owns the `t5-runtime` logger and
   the Pi's Wi-Fi link to the thermostat's network. `t5_upload.py` only reads that logger's two
-  files. After any change on the Pi check all four units (`eagle-bypass.service`,
-  `linknode-watchdog.timer`, `t5-runtime.service`, `t5-upload.service`).
+  files. After any change on the Pi check all five units (`eagle-bypass.service`,
+  `linknode-watchdog.timer`, `t5-runtime.service`, `t5-upload.service`, and 1344-network's
+  `deco-iot-reconnect.timer`). The logger's Wi-Fi link to the thermostat can drop and stay
+  down (NetworkManager blocked its autoconnect on 2026-12-13: 12 days unlogged); that timer
+  re-activates it every 5 minutes, and the ingest service sends a Pushover message after 24
+  hours unlogged (`ThermostatLiveness`, `docs/ALERTING.md`).
 
 - Fly `shared-cpu-1x` throttles to 6.25% of a core once burst credits run out;
   keep one-off data jobs in the machine light (see project memory).

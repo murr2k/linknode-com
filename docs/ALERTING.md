@@ -412,12 +412,15 @@ re-send what it could not post.
 | linknode.com not serving the dashboard | Watchdog, `site` check | about 4 to 7 min | |
 | API up but its CORS header is missing | Watchdog, `api` check | about 4 to 7 min | |
 | The watchdog stops calling | Staleness alarm, normal priority | about 6 hours | A reminder each day; "calling again" when it returns |
+| The thermostat stops being logged (the Pi's Wi-Fi link to it, the `t5-runtime` logger or `t5-upload`) | Staleness alarm, normal priority | about 24 hours | A reminder each week; "logged again" when it returns |
 | Telemetry stopped and the alarm silent | Watchdog backstop | about a day | |
 
 The alarm's 30 to 35 minutes, and the backstop's day, count from the newest reading's
 timestamp. The 2 hours count from the register's last change. The 6 hours count from the
 watchdog's last request or, if later, the last run that found the feed unhealthy. The
-watchdog's other times count from the start of the failure.
+thermostat's 24 hours count from its last read, and the message waits while the feed is
+unhealthy and for 30 minutes after it recovers. The watchdog's other times count from the
+start of the failure.
 
 Two cases produce an alert for something that is not down:
 
@@ -475,6 +478,7 @@ Both watchers send through the same Pushover application.
 |---|---|---|---|
 | Staleness alarm | Slack, plus Pushover priority 2 (siren) | Pushover priority 0 each 24 hours | Slack only |
 | Alarm, about the watchdog | Pushover priority 0 | Pushover priority 0 each 24 hours | Pushover priority 0 |
+| Alarm, about the thermostat | Pushover priority 0 | Pushover priority 0 each 7 days | Pushover priority 0 |
 | Watchdog | Pushover priority 2 (siren) | Nothing | Pushover priority 0 |
 
 Priority 2 is Pushover's emergency level. As sent here (`retry` 60, `expire` 3600) it
@@ -495,6 +499,8 @@ What each message means:
 | Linknode Power Monitor Alert | "Still down since ..." then one of the texts above | Staleness alarm, normal priority | The same outage is still open, 24 hours after the last message |
 | Linknode watchdog: silent | "No request from the Pi watchdog for over 6 hours ..." | Staleness alarm, normal priority | The watchdog on the Pi has stopped calling while the uploader carries on. Nothing is watching Fly or the site |
 | Linknode watchdog: calling again | "The Pi watchdog is making its requests again." | Staleness alarm, normal priority | Its requests have resumed |
+| Linknode thermostat: not logged | "The thermostat has not been logged for N hours (or days): its last read was ..." | Staleness alarm, normal priority | Nothing has read the thermostat for over 24 hours while power readings arrive. The furnace is not affected; its run time is not being recorded |
+| Linknode thermostat: logged again | "The thermostat is being logged again ..." | Staleness alarm, normal priority | The logger is reading it again |
 | Linknode watchdog: DOWN | "Ingest service: no answer (...)" or "Ingest service: HTTP ..., not the health JSON", usually with a "Stats API" line | Watchdog | The Pi cannot reach the Fly service, or what answered was not the service's JSON (an error page, for example) |
 | Linknode watchdog: DOWN | "Ingest service: HTTP 503, status 'no_data'" or "... status 'unavailable'" | Watchdog | The ingest service is answering. `no_data`: no power reading is visible in the store. `unavailable`: the query for the newest reading failed |
 | Linknode watchdog: DOWN | "Ingest service: newest reading is N min old" | Watchdog backstop | Telemetry has been stopped for over a day. The ingest service is answering |
@@ -566,6 +572,17 @@ curl -s -m 15 -w '\nHTTP %{http_code}\n' https://linknode-eagle-monitor.fly.dev/
   and `systemctl is-failed linknode-watchdog.service`, then
   `journalctl -u linknode-watchdog.service -n 20`. Do not test with a `--dry-run` first: it
   counts as the watchdog and draws a false "calling again".
+- **"Linknode thermostat: not logged":** not urgent, since the thermostat runs the furnace
+  by itself. On the Pi, `nmcli -t -f DEVICE,STATE,CONNECTION dev`: if `wlan0` is not
+  connected to `deco-iot`, the Wi-Fi link to the thermostat's network is down.
+  `deco-iot-reconnect.timer` (1344-network, `t5-runtime/README.md`) re-activates it every
+  5 minutes, so check `journalctl -u deco-iot-reconnect -n 20` for why that is failing
+  (the Deco may be off, or `linknodeIOT` gone from `nmcli dev wifi list`). If the link is
+  up, `tail -3 /var/lib/t5-runtime/events.csv`: a last row of `lost` means the thermostat
+  is not answering the logger; rows that are current mean the logger is fine and
+  `t5-upload` is not delivering (`journalctl -u t5-upload -n 20`). This is what happened
+  on 2026-12-13, before the message existed: the link dropped, NetworkManager never
+  brought it back, and the gap was noticed 12 days later.
 - Acknowledge a siren in the Pushover app. A recovery does not stop it.
 
 ## Where things live
@@ -575,6 +592,7 @@ curl -s -m 15 -w '\nHTTP %{http_code}\n' https://linknode-eagle-monitor.fly.dev/
 | Staleness alarm | `fly/eagle-monitor/monitor_data_staleness.py`, job and `/health/data` in `app.py` |
 | Alarm state | `/data/monitor_state.json` on the Fly volume, created at the first change of state |
 | Record of the watchdog's requests | The store's `meta` table: `watchdog_last_seen`, `watchdog_alert` |
+| Thermostat check | `ThermostatLiveness` in `monitor_data_staleness.py`; its state is `thermostat_alert` in the `meta` table, and the logger's last read is `thermostat_seen_ms` |
 | Alarm credentials | Fly secrets `PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY`, `SLACK_WEBHOOK_URL` |
 | Alarm threshold | `STALE_THRESHOLD_MINUTES` in `fly/eagle-monitor/fly.toml` |
 | Watchdog | `scripts/linknode_watchdog.py`, installed at `/opt/linknode-watchdog/` on the Pi |
