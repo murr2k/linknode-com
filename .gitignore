@@ -114,6 +114,8 @@ websites/
 
 # Personal/private documents
 *.pdf
+# Public vendor data sheets are the exception, one path at a time
+!docs/Sonix-IQ-Data-Sheet-GDS-10007-07.pdf
 fortis_bill_*
 Usage history*
 HANDOFF.md

@@ -138,7 +138,9 @@ January 2026; those scripts no longer work.
   bill, or against two photos of the meter. Time the thermostat was not logged gets the hours of
   heating its day's outdoor temperature calls for (`gas.unobserved_heating`, since 2026-12-25;
   before, it counted as none). The meter is a temperature-compensated Sensus R-275
-  whose index counts hundreds of cubic feet, about 0.13 GJ a count.
+  whose index counts hundreds of cubic feet, about 0.13 GJ a count. On 2027-02-01 FortisBC
+  replaces it with a Sensus Sonix IQ ultrasonic meter (`docs/Sonix-IQ-Data-Sheet-GDS-10007-07.pdf`,
+  "The gas meter" in `docs/THEORY_OF_OPERATION.md`); rewrite this sentence once its units are known.
   The furnace is an American Standard Freedom 80 Comfort-R (80 AFUE) with no rating plate
   found, installed downflow (return air enters at the top, burners and draft inducer in the
   lower compartment); it has four burners. The cooling coil beneath it is a Trane
