@@ -15,10 +15,10 @@ kill_timeout = "5s"
   # this many minutes: see docs/ALERTING.md.
   STALE_THRESHOLD_MINUTES = "30"
   # Gas the furnace burns per hour the thermostat calls for heat (gas.py), BTU/h. Metered:
-  # 24 counts (3.18 GJ) between the photo of Oct 11, 2026 and the Oct 30 read, less the
-  # base load, over the 51.6 hours of call logged between them (39,000 to 45,000 for
-  # one count either way). Its four burners suggest 80,000 at full fire.
-  FURNACE_INPUT_BTUH = "42000"
+  # 65 counts (8.63 GJ) between the Oct 30 and Dec 2, 2026 reads, less the base load,
+  # over the 152 hours of call logged between them: 44,300 (43,500 to 45,100 for one
+  # count either way). Its four burners suggest 80,000 at full fire.
+  FURNACE_INPUT_BTUH = "44000"
 
 # One volume, one machine: never scale this app past 1 (each machine would get
 # its own separate database).

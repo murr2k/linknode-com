@@ -107,6 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `trend.projected_gj` and `trend.band`, and `model.balance_point_c`,
   `model.heating_hours_per_degree_day` and `model.fit_days`; `trend.estimates` is gone from
   the gas payload, and so is the seed from the previous period's bill
+- **The gas model is recalibrated on the Dec 2, 2026 bill** (8.6 GJ, $129.00): the furnace
+  rate goes from 42,000 to 44,000 BTU/h and its uncertainty from 6% to 3%, and the fallback
+  hours of heating per degree-day from 0.794 to 0.921. The read date joins `GAS_READ_DATES`
 - **The furnace burns 42,000 BTU/h per hour of call for heat, measured** (was 80,000, inferred
   from its four burners): the meter's gain between a photo on Oct 11 and the Oct 30 read,
   less the base load, over the hours of call logged in between. The tile is now Furnace Rate

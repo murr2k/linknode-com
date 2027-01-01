@@ -128,11 +128,12 @@ January 2026; those scripts no longer work.
 
 - **Gas is modelled, not metered.** FortisBC reads the meter monthly, so `gas.py` estimates
   usage as `GAS_BASE_GJ_PER_DAY` (0.046, from the summer 2026 bills) plus the gas the furnace
-  burns per hour the thermostat called for heat. `FURNACE_INPUT_BTUH` is 42,000 in `fly.toml`
+  burns per hour the thermostat called for heat. `FURNACE_INPUT_BTUH` is 44,000 in `fly.toml`
   (unset, `gas.py` falls back to a 60,000 placeholder and the page says so), measured: the
-  meter gained 24 counts (3.18 GJ) from 5962 on Oct 11, 2026 at 08:30 to 5986 on the Oct 30
-  read, against 51.6 hours of call logged between them (39,000 to 45,000 for a count either
-  way). The four burners suggest 80,000 at full fire; why it burns about half that per hour of
+  meter gained 65 counts (8.63 GJ) from 5986 on the Oct 30, 2026 read to 6051 on the Dec 2
+  read, against 152 hours of call logged between them: 44,300 (43,500 to 45,100 for a count
+  either way; Oct 11 to 30 gave 42,000, 39,000 to 45,000). A water heater burning about a quarter
+  more in winter would explain the rise from 42,000 as well. The four burners suggest 80,000 at full fire; why it burns about half that per hour of
   call is not settled (low fire if it is in fact two-stage, ignition time in each of its many
   short cycles, or the T5 reporting a call while the burner is off). Recheck it against each
   bill, or against two photos of the meter. Time the thermostat was not logged gets the hours of
@@ -140,7 +141,9 @@ January 2026; those scripts no longer work.
   before, it counted as none). The meter is a temperature-compensated Sensus R-275
   whose index counts hundreds of cubic feet, about 0.13 GJ a count. On 2027-02-01 FortisBC
   replaces it with a Sensus Sonix IQ ultrasonic meter (`docs/Sonix-IQ-Data-Sheet-GDS-10007-07.pdf`,
-  "The gas meter" in `docs/THEORY_OF_OPERATION.md`); rewrite this sentence once its units are known.
+  "The gas meter" in `docs/THEORY_OF_OPERATION.md`). Its display alternates the reading
+  (hundreds of cubic feet, to 0.1 ft3) with the live flow in ft3/h, about 1,250 BTU per ft3 at the
+  old meter's bill factor: one look with only the furnace burning measures its rate.
   The furnace is an American Standard Freedom 80 Comfort-R (80 AFUE) with no rating plate
   found, installed downflow (return air enters at the top, burners and draft inducer in the
   lower compartment); it has four burners. The cooling coil beneath it is a Trane
@@ -151,18 +154,18 @@ January 2026; those scripts no longer work.
   water heater burns more in winter (colder inlet water).
 
 - **The gas forecast is a degree-day model** (`gas.forecast`): the use so far plus, for the
-  rest of the period, the base load and 0.79 hours of heating per degree-day below 12.5 C in
+  rest of the period, the base load and 0.92 hours of heating per degree-day below 12.5 C in
   a normal year's weather (`gas.NORMALS`, 2011 to 2025, from `scripts/gas_normals.py`). The
-  slope is refitted from the last 31 days of the log once they hold 7 cold days; 0.794 and
-  the 12.5 C balance point were fitted on 2026-11-02 to Oct 11 to Nov 1, the balance point
-  chosen so the 2026 bills fit too (April to October, each within 0.25 GJ). The page's band
+  slope is refitted from the last 31 days of the log once they hold 7 cold days; 0.921 was
+  fitted on 2027-01-01 to the 64 whole days logged from Oct 11 to Dec 31 (October alone gave
+  0.794); the 12.5 C balance point was chosen on 2026-11-02 so the April to October 2026 bills fit. The page's band
   is an 80% range (weather year to year, daily scatter, uncertainty of both rates). If the
   balance point changes, regenerate the normals. Backtested: the Oct 2026 bill (4.24 GJ,
   $69.74) sat inside the range forecast on Oct 20 ($58 to $71).
 
 - **FortisBC values change with the bills.** The per-GJ rates in `gas.py` moved on Jul 1, 2026
   (storage and transport) and are checked by `test_heating.TestGasBill` against real bills
-  (July to October 2026): update both together. The cost of gas line leaves out the
+  (June to December 2026): update both together. The cost of gas line leaves out the
   renewable share (`GAS_RNG_SHARE`, 3%, rounded to 0.1 GJ as the bill does). Each bill also carries its meter read date: add it to the
   `GAS_READ_DATES` default (comma separated), or the period falls back to starting on the 1st.
 

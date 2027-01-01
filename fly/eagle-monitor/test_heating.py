@@ -57,6 +57,15 @@ class TestGasBill(unittest.TestCase):
         # 4.1 GJ: 0.1 GJ of it was renewable gas.
         self.assertEqual(self.lines(gas.bill(4.2, 31)), [13.07, 35.57, 10.38, 6.81, 0.34, 0.26, 3.31, 69.74])
 
+    def test_matches_december_2026_invoice(self):
+        # Oct 31 - Dec 2, 2026: 8.6 GJ over 33 days, total $129.00, 0.3 GJ of it renewable
+        self.assertEqual(self.lines(gas.bill(8.6, 33)), [13.91, 72.83, 21.26, 13.78, 0.61, 0.49, 6.12, 129.00])
+
+    def test_usage_reproduces_the_december_2026_invoice(self):
+        # The thermostat called for heat for 152.15 hours over those 33 days
+        with patch.object(gas, 'FURNACE_INPUT_BTUH', 44_000.0):
+            self.assertEqual(round(gas.usage(33, 152.15), 1), 8.6)
+
     def test_matches_june_2026_invoice_at_the_rate_of_the_time(self):
         # Jun 3 - Jun 30, 2026: 1.4 GJ over 28 days, total $30.90. Storage and transport
         # was $2.255 until Jul 1, and the GST lands on a half cent ($1.4655).
@@ -99,6 +108,9 @@ class TestGasPeriod(unittest.TestCase):
         reads = '2026-09-29, 2026-10-30'
         self.assertEqual(self.period('2026-10-10T12:00', reads), ('2026-09-30', '2026-10-31'))
         self.assertEqual(self.period('2026-10-31T08:00', reads), ('2026-10-31', '2026-12-01'))
+        reads += ',2026-12-02'
+        self.assertEqual(self.period('2026-12-02T12:00', reads), ('2026-10-31', '2026-12-03'))
+        self.assertEqual(self.period('2026-12-03T12:00', reads), ('2026-12-03', '2027-01-01'))
 
     def test_a_read_date_far_from_the_first_is_ignored(self):
         self.assertEqual(self.period('2026-10-10T12:00', '2026-10-15'), ('2026-10-01', '2026-11-01'))

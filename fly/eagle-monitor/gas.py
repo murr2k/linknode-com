@@ -21,8 +21,8 @@ the thermostat was not logged is filled the same way from that day's actual outd
 temperature (unobserved_heating()), not counted as no heating.
 
 The bill is built line by line the way FortisBC's residential bill (rate schedule 1,
-Lower Mainland) is, and reproduces the Jul 31, Aug 31, Sep 29 and Oct 30, 2026 bills
-exactly; see test_heating.TestGasBill. The per-GJ rates change during the year (storage
+Lower Mainland) is, and reproduces the Jul 31, Aug 31, Sep 29, Oct 30 and Dec 2, 2026
+bills exactly; see test_heating.TestGasBill. The per-GJ rates change during the year (storage
 and transport rose on Jul 1, 2026), so check them against each new bill.
 """
 
@@ -42,7 +42,7 @@ CLEAN_ENERGY_LEVY_PCT = float(os.getenv('GAS_CLEAN_ENERGY_LEVY_PCT', '0.40'))   
 GST_PCT = float(os.getenv('GAS_GST_PCT', '5'))                                     # of all but the levy
 # The renewable natural gas in the supply is left out of the cost of gas line ("Including
 # 0.1 GJ RNG" under storage and transport), rounded to 0.1 GJ like the bill: a 3% share
-# fits every 2026 bill (0.1 GJ of 1.7 and of 4.2, none of 1.3 or 1.4).
+# fits every 2026 bill (0.1 GJ of 1.7 and of 4.2, 0.3 of 8.6, none of 1.3 or 1.4).
 RNG_SHARE = float(os.getenv('GAS_RNG_SHARE', '0.03'))
 
 BASE_GJ_PER_DAY = float(os.getenv('GAS_BASE_GJ_PER_DAY', '0.046'))
@@ -52,20 +52,20 @@ FURNACE_INPUT_BTUH_ASSUMED = 60_000.0
 # Meter read dates printed on the bills (YYYY-MM-DD, comma separated). A period starts
 # the day after a read. FortisBC reads near the end of each month, so without a read
 # date a period is taken to start on the 1st.
-READ_DATES = os.getenv('GAS_READ_DATES', '2026-09-29,2026-10-30')
+READ_DATES = os.getenv('GAS_READ_DATES', '2026-09-29,2026-10-30,2026-12-02')
 READ_WINDOW_DAYS = 10  # how far a read may sit from the 1st it replaces
 
 # Forecast. The furnace's hours of heating in a day are HEATING_HOURS_PER_DEGREE_DAY x the
 # day's degree-days: how far its mean outdoor temperature falls short of BALANCE_POINT_C.
-# Fitted on 2026-11-02 to the thermostat log of Oct 11 to Nov 1 (20 whole days, 4.8 to
-# 12.7 C), with the balance point chosen so that the 2026 bills fit too: April to
-# October, each within 0.25 GJ. The service refits the slope to the recent log
+# Fitted on 2027-01-01 to the 64 whole days logged from Oct 11 to Dec 31, 2026 (October
+# alone gave 0.794). The balance point was chosen on 2026-11-02 so that the April to
+# October 2026 bills fit. The service refits the slope to the recent log
 # (fit_heating) once it holds enough cold days; these are the fallback.
 BALANCE_POINT_C = 12.5
-HEATING_HOURS_PER_DEGREE_DAY = 0.794
-HEATING_HOURS_SE = 0.056    # its standard error
-HEATING_HOURS_SD = 1.03     # the scatter of a day's hours around the fit
-FURNACE_RATE_SD = 0.06      # relative: the meter that measured it reads whole counts
+HEATING_HOURS_PER_DEGREE_DAY = 0.921
+HEATING_HOURS_SE = 0.032    # its standard error
+HEATING_HOURS_SD = 1.31     # the scatter of a day's hours around the fit
+FURNACE_RATE_SD = 0.03      # relative: one meter count is 2%, the winter base load is unsure
 INTERVAL_Z = 1.2816         # the forecast's range holds 8 bills in 10
 
 # Degree-days below 12.5 C, 2011 to 2025: (mean per day, sd of the month total).
