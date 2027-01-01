@@ -535,6 +535,11 @@ curl -s -m 15 -w '\nHTTP %{http_code}\n' https://linknode-eagle-monitor.fly.dev/
   `cat /run/eagle-bypass/stats.json`.
   - The Pi does not answer from the home network: it is off, or off the network.
   - The journal says `local read failed`: the Eagle is not answering.
+    `No route to host` (often broken every few minutes by `Connection refused` or a single
+    `http 503`) means the Eagle is off the network or rebooting over and over: suspect its
+    power, not the meter link. Look at its LEDs (all dark but power) and its USB supply. A
+    failing supply did this for 12.5 hours from 21:09 on 2026-12-26 (BC time), and a new
+    supply cured it.
   - The journal says `upload FAILED HTTP 401`: the Pi and Fly passwords differ.
     `upload FAILED HTTP None`: the Pi cannot reach Fly.
   - The journal says `shipped 3/3 messages` every cycle: the Pi is delivering, so the
